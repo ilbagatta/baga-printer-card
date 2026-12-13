@@ -33,11 +33,11 @@ LICENSE                GPL-3.0
 
 ## Pubblicazione (GitHub + HACS)
 
-Repository previsto `ilbagatta/baga-printer-card` (tipo HACS "Dashboard"). Per una nuova versione: `VERSION` + CHANGELOG,
+Repository `ilbagatta/baga-printer-card` (pubblico) (tipo HACS "Dashboard"). Per una nuova versione: `VERSION` + CHANGELOG,
 commit, tag `v<versione>` e `gh release create v<versione> --title v<versione> --notes "<frase breve>"` (mai `--generate-notes`):
 HACS propone l'aggiornamento solo con una nuova release.
 
 ## Stato
 
-- 0.1.0 scritta e provata con jsdom (2026-12-13); repo git locale. Da fare: repo GitHub + release, installazione da HACS
+- 0.1.0 scritta e provata con jsdom (2026-12-13), pubblicata su GitHub `ilbagatta/baga-printer-card` con release v0.1.0. Da fare: installazione da HACS
   sull'HA di casa, sostituzione della card in dashboard.

@@ -27,16 +27,21 @@
  *   filament_prices: { PLA: 18, PETG: 20, TPU: 30 }   # facoltativo: €/kg per materiale (dal nome del file)
  *   history_days: 30               # storico delle stampe (0 = niente storico)
  *   history_max: 10                # stampe per sottopagina nella pagina «Storico»
+ *   spoolman: true                 # predefinito true: grammi rimanenti delle bobine dall'integrazione Spoolman
+ *   spoolman_location: "Kobra X S{n}"   # facoltativo: posizione Spoolman dello slot n (predefinito: finisce con S<n>)
  *   entities:                      # facoltativo: forza singole entità (chiavi in KEYS) e le bobine
  *     status: sensor.…
  *     slots: [sensor.…_slot_1, …]
+ *     spoolman: [sensor.spoolman_spool_3, …]   # bobina Spoolman di ogni slot, nell'ordine degli slot
  */
 (() => {
   const TAG = "baga-printer-card";
-  const VERSION = "0.3.0";
+  const VERSION = "0.4.0";
   if (customElements.get(TAG)) return;
 
   const PLATFORM = "anycubic";
+  const SPOOLMAN = "spoolman"; // integrazione Spoolman: un sensore per bobina (stato = grammi rimanenti, attributo location)
+  const SPOOL_LOW = 10; // % rimanente sotto cui la bobina è segnata in rosso
   // chiave della card -> [dominio, translation_key] dell'integrazione
   const KEYS = {
     status: ["sensor", "status"], progress: ["sensor", "progress"], layer: ["sensor", "current_layer"],
@@ -190,7 +195,12 @@
     .reel { width: 34px; height: 34px; border-radius: 50%; position: relative;
             background: radial-gradient(circle, var(--card-background-color, #1c1c1c) 0 22%, rgba(0,0,0,.25) 23% 27%, var(--col) 28% 100%);
             box-shadow: inset 0 0 0 2px rgba(255,255,255,.14), inset 0 -4px 8px rgba(0,0,0,.25), 0 2px 10px color-mix(in srgb, var(--col) 45%, transparent); }
+    .reel.mc { background: radial-gradient(circle, var(--card-background-color, #1c1c1c) 0 22%, rgba(0,0,0,.25) 23% 27%, transparent 28%), var(--mc); }
     .spool.empty .reel { opacity: .3; --col: rgba(128,128,128,.6); }
+    .spool .lvl { width: 70%; height: 3px; border-radius: 2px; background: rgba(128,128,128,.22); overflow: hidden; }
+    .spool .lvl i { display: block; height: 100%; border-radius: 2px; background: var(--secondary-text-color); }
+    .spool.low .lvl i { background: #ef4444; }
+    .spool.low .s { color: #ef4444; }
     .spool .m { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .spool .s { font-size: 9.5px; letter-spacing: .06em; color: var(--secondary-text-color); white-space: nowrap; }
     .spool.on .s { color: rgb(var(--c)); font-weight: 600; }
@@ -324,6 +334,10 @@
             ] },
             { name: "filament_prices", selector: { object: {} } },
           ] },
+          { type: "expandable", name: "", title: "Bobine (Spoolman)", flatten: true, schema: [
+            { name: "spoolman", selector: { boolean: {} } },
+            { name: "spoolman_location", selector: { text: {} } },
+          ] },
         ],
         computeLabel: (s) => ({
           title: "Titolo", icon: "Icona", device_id: "Stampante", compact: "Compatta (si apre al tocco)", plug: "Presa",
@@ -332,6 +346,7 @@
           energy: "Energia totale (predefinita: dashboard Energia)", energy_price: "Prezzo energia (predefinito: dashboard Energia)",
           energy_price_entity: "Prezzo energia da entità", filament_price: "Prezzo filamento", filament_price_entity: "Prezzo filamento da entità",
           filament_prices: "Prezzo per materiale (es. PLA: 18)", history_days: "Giorni di storico", history_max: "Stampe per sottopagina",
+          spoolman: "Grammi rimanenti da Spoolman", spoolman_location: "Posizione Spoolman dello slot (es. Kobra X S{n})",
         }[s.name] || s.name),
       };
     }
@@ -355,7 +370,7 @@
       this._hass = hass;
       if (!this._config) return;
       if (!this._ids || first || this._regSize !== Object.keys(hass.entities || {}).length) this._ids = this._resolve();
-      const sig = this._watch().map((id) => { const s = hass.states[id]; return s ? `${s.state}${s.attributes.entity_picture || ""}${s.attributes.color || ""}${s.attributes.remaining ?? ""}${s.attributes.last_period ?? ""}` : "-"; }).join("|");
+      const sig = this._watch().map((id) => { const s = hass.states[id]; return s ? `${s.state}${s.attributes.entity_picture || ""}${s.attributes.color || ""}${s.attributes.remaining ?? ""}${s.attributes.last_period ?? ""}${s.attributes.location ?? ""}${s.attributes.archived ?? ""}` : "-"; }).join("|");
       if (sig === this._sig) return;
       this._sig = sig;
       this._update();
@@ -394,14 +409,22 @@
       ids.slots = mine.filter((e) => e.translation_key === "ace_slot").map((e) => e.entity_id).sort((a, b) => slotNum(a) - slotNum(b) || a.localeCompare(b));
       for (const k of ["plug", "power", "current", "voltage", "energy_today", "energy_month", "energy_price_entity", "filament_price_entity"]) if (c[k]) ids[k] = c[k];
       if (this._prefs?.priceEntity) ids.energy_price_pref = this._prefs.priceEntity;
+      // bobine Spoolman: i sensori principali (senza translation_key); quale slot si decide da «location» al disegno
+      ids.spoolman = c.spoolman === false ? [] : Object.values(reg)
+        .filter((e) => e.platform === SPOOLMAN && !e.translation_key && e.entity_id.startsWith("sensor.")).map((e) => e.entity_id);
       const over = c.entities || {};
-      for (const [k, v] of Object.entries(over)) if (v) ids[k] = k === "slots" ? [].concat(v) : v;
+      for (const [k, v] of Object.entries(over)) {
+        if (!v) continue;
+        if (k === "spoolman") ids.spoolman_slots = [].concat(v);
+        else ids[k] = k === "slots" ? [].concat(v) : v;
+      }
       return ids;
     }
 
     _watch() {
       const ids = this._ids || {};
-      return [...Object.entries(ids).filter(([k]) => k !== "slots").map(([, v]) => v), ...(ids.slots || [])];
+      const lists = ["slots", "spoolman", "spoolman_slots"];
+      return [...Object.entries(ids).filter(([k]) => !lists.includes(k)).map(([, v]) => v), ...lists.flatMap((k) => ids[k] || [])];
     }
 
     _st(key) { const id = this._ids?.[key]; return id ? this._hass?.states[id] : undefined; }
@@ -628,6 +651,32 @@
         ${chips ? `<div class="meta">${chips}</div>` : ""}`;
     }
 
+    // bobina Spoolman dello slot n: da entities.spoolman, o la bobina non archiviata la cui posizione è
+    // spoolman_location (con {n}) oppure finisce con «S<n>» / «slot <n>» (a pari merito vince quella col nome della stampante)
+    _spoolman(n) {
+      const c = this._config, ids = this._ids, states = this._hass.states;
+      if (c.spoolman === false) return null;
+      if (ids.spoolman_slots) { const id = ids.spoolman_slots[n - 1]; return (id && states[id]) || null; }
+      const want = c.spoolman_location ? String(c.spoolman_location).replace(/\{n\}/g, n).trim().toLowerCase() : null;
+      const dev = String(this._device?.name_by_user || this._device?.name || "").trim().toLowerCase();
+      let best = null, score = -1;
+      for (const id of ids.spoolman || []) {
+        const s = states[id], a = s?.attributes;
+        if (!a || a.archived === true || !("location" in a) || !isNum(a.remaining_weight ?? s.state)) continue;
+        const loc = String(a.location || "").trim().toLowerCase();
+        if (!loc) continue;
+        let sc;
+        if (want) { if (loc !== want) continue; sc = 1; }
+        else {
+          const m = loc.match(/(?:^|[^a-z0-9])(?:s|slot\s*)(\d+)$/);
+          if (!m || Number(m[1]) !== n) continue;
+          sc = dev && loc.includes(dev) ? 1 : 0;
+        }
+        if (sc > score) { score = sc; best = s; }
+      }
+      return best;
+    }
+
     _spools(st) {
       const slots = this._ids.slots || [];
       if (!slots.length) return "";
@@ -638,9 +687,24 @@
         const mat = s?.state, col = s?.attributes?.color || "#777", rem = s?.attributes?.remaining;
         const empty = bad(mat);
         const on = !empty && !bad(loaded) && String(loaded) === String(n);
-        return `<div class="tile spool${on ? " on" : ""}${empty ? " empty" : ""}"${this._mi(id)} style="--col:${esc(col)}">
-            <div class="reel"></div><div class="m">${empty ? "Vuoto" : esc(mat)}</div>
-            <div class="s">${on ? "IN USO" : `SLOT ${n}`}${isNum(rem) && !empty ? ` · ${rem}%` : ""}</div></div>`;
+        const sp = empty ? null : this._spoolman(n);
+        let info = "", lvl = "", low = false, tip = "", mc = "";
+        if (sp) {
+          const a = sp.attributes, g = Number(a.remaining_weight ?? sp.state), tot = Number(a.initial_weight || a.filament_weight) || 0;
+          const pct = tot > 0 ? Math.max(0, Math.min(100, (g / tot) * 100)) : null;
+          low = pct !== null && pct < SPOOL_LOW;
+          info = ` · ${Math.round(g)} g`;
+          if (pct !== null) lvl = `<div class="lvl"><i style="width:${pct.toFixed(1)}%"></i></div>`;
+          tip = `${[a.filament_vendor_name, a.filament_name].filter(Boolean).join(" ")} — ${Math.round(g)} g${tot ? ` di ${Math.round(tot)} g` : ""}`;
+          const hexes = String(a.filament_multi_color_hexes || "").split(",").map((h) => h.trim()).filter((h) => /^[0-9a-f]{6}$/i.test(h));
+          if (hexes.length > 1) {
+            const step = 100 / hexes.length;
+            mc = `;--mc:conic-gradient(${hexes.map((h, k) => `#${h} ${(k * step).toFixed(2)}% ${((k + 1) * step).toFixed(2)}%`).join(",")})`;
+          }
+        } else if (!empty && isNum(rem) && s?.attributes?.sku) info = ` · ${rem}%`; // senza RFID la stampante manda sempre 100
+        return `<div class="tile spool${on ? " on" : ""}${empty ? " empty" : ""}${low ? " low" : ""}"${this._mi(sp ? sp.entity_id : id)} style="--col:${esc(col)}${mc}"${tip ? ` title="${esc(tip)}"` : ""}>
+            <div class="reel${mc ? " mc" : ""}"></div><div class="m">${empty ? "Vuoto" : esc(mat)}</div>
+            <div class="s">${on ? "IN USO" : `SLOT ${n}`}${info}</div>${lvl}</div>`;
       }).join("");
       return `<div class="sec">Unità multicolore</div><div class="spools" style="--n:${Math.min(slots.length, 4)}">${html}</div>`;
     }

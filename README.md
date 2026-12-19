@@ -10,7 +10,7 @@ Card Lovelace per le stampanti 3D Anycubic (integrazione `anycubic`, per esempio
   Un alone dal bordo alto prende il colore dello stato (in stampa, in pausa, completata, errore).
 - **Aperta** (tocco sull'intestazione): file in stampa con anteprima, anello di avanzamento con layer, tempo rimanente,
   ora di fine, tempo trascorso, filamento; ugello e piatto con obiettivo; ventola, velocità, firmware; bobine
-  dell'unità multicolore; consumo della presa con grafico delle ultime ore e energia di oggi, ieri e del mese;
+  dell'unità multicolore (con i grammi rimanenti da Spoolman, se c'è); consumo della presa con grafico delle ultime ore e energia di oggi, ieri e del mese;
   comandi camera, pausa/riprendi e stop (durante la stampa) o presa (a stampante ferma).
 - **Costi**: durante la stampa, costo finora di filamento, energia e totale; accanto all'energia di oggi, ieri e del mese
   il suo costo.
@@ -57,6 +57,25 @@ history_days: 30
 history_max: 10
 ```
 
+## Bobine e Spoolman
+
+La stampante sa quanto filamento resta solo per le bobine che riconosce (`sku`); per le altre manda sempre 100%, e la card
+in quel caso non mostra la percentuale. Con l'integrazione [Spoolman](https://github.com/Disane87/spoolman-homeassistant)
+(HACS) la card mostra invece in ogni slot i **grammi rimanenti** della bobina e una barra del livello (rossa sotto il 10%).
+
+La bobina di uno slot si trova dalla sua **posizione** (*location*) in Spoolman: quella non archiviata che finisce con
+`S<n>` o `slot <n>`, per esempio `Kobra X S1` … `Kobra X S4` (con più stampanti vince quella che contiene il nome della
+stampante). Si può indicare la posizione esatta con `spoolman_location` (`{n}` = numero dello slot) o le bobine a mano:
+
+```yaml
+spoolman_location: "Kobra X S{n}"
+# oppure
+entities:
+  spoolman: [sensor.spoolman_spool_3, sensor.spoolman_spool_5, sensor.spoolman_spool_4, sensor.spoolman_spool_1]
+```
+
+Non serve l'opzione dell'integrazione che crea le aree dalle posizioni. `spoolman: false` torna ai dati della stampante.
+
 ## Configurazione
 
 ```yaml
@@ -86,7 +105,9 @@ energy_month: sensor.stampante_energia_mese
 | `filament_prices` | — | €/kg per materiale, es. `{ PLA: 18, PETG: 20 }` |
 | `history_days` | `30` | giorni dello storico delle stampe; `0` lo nasconde |
 | `history_max` | `10` | stampe per sottopagina dello storico (i totali contano tutto il periodo) |
-| `entities` | — | forza singole entità: `status`, `progress`, `layer`, `layers`, `remaining`, `elapsed`, `file`, `filament`, `nozzle`, `bed`, `nozzle_target`, `bed_target`, `fan`, `speed`, `paused`, `printing`, `pause_reason`, `firmware`, `thumbnail`, `camera`, `pause`, `resume`, `stop`, `loaded_slot`, `slots` (lista) |
+| `spoolman` | `true` | grammi rimanenti delle bobine dall'integrazione Spoolman |
+| `spoolman_location` | posizione che finisce con `S<n>` | posizione Spoolman dello slot, con `{n}`, es. `Kobra X S{n}` |
+| `entities` | — | forza singole entità: `status`, `progress`, `layer`, `layers`, `remaining`, `elapsed`, `file`, `filament`, `nozzle`, `bed`, `nozzle_target`, `bed_target`, `fan`, `speed`, `paused`, `printing`, `pause_reason`, `firmware`, `thumbnail`, `camera`, `pause`, `resume`, `stop`, `loaded_slot`, `slots` (lista), `spoolman` (lista, una bobina per slot) |
 
 Le entità della stampante si trovano da sole nel registro (piattaforma `anycubic` e `translation_key`), comprese quelle
 dell'unità multicolore collegata. Tutte le opzioni principali si impostano anche dall'editor visuale.

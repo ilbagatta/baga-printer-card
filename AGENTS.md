@@ -28,6 +28,10 @@ LICENSE                GPL-3.0
   in cache in `localStorage`. Energia = somma delle `change` delle statistiche a 5 min. Ricalcolo ogni 10 min e a fine stampa.
 - Pagine (0.3.0): `_tab` = `main` | `hist` (schede `.tabs`, `data-tab`), storico in sottopagine `_hpage` da `history_max`
   (`data-pg`, swipe con touchstart/touchend su `.jobs`). Senza storico (`history_days: 0`) niente schede.
+- Spoolman (0.4.0): `ids.spoolman` = sensori `spoolman` senza `translation_key` (uno per bobina, stato = grammi,
+  attributi `location`, `initial_weight`, `remaining_weight`, `filament_multi_color_hexes`). `_spoolman(n)` sceglie al
+  disegno la bobina dello slot da `location` (finisce con `S<n>`/`slot <n>`, o `spoolman_location` con `{n}`), o da
+  `entities.spoolman`. La stampante manda `remaining` = 100 fisso per le bobine senza `sku`: mostrato solo con `sku`.
 - Comandi pausa/stop/presa: primo tocco arma (3 s, «Confermi?»), secondo esegue.
 - Versione in `VERSION` nel JS e in `CHANGELOG.md`.
 
@@ -51,3 +55,4 @@ HACS propone l'aggiornamento solo con una nuova release.
   sull'HA di casa, sostituzione della card in dashboard.
 - 0.2.0 (2026-12-19): costi e storico delle stampe, provata con jsdom sullo storico reale esportato (sola lettura), pubblicata con release v0.2.0 (commit e2d1c0d).
 - 0.3.0 (2026-12-19): card a due pagine (Stampa / Storico) con storico in sottopagine da 10, provata con jsdom, pubblicata con release v0.3.0.
+- 0.4.0 (2026-12-19): grammi rimanenti delle bobine da Spoolman, provata con jsdom sugli stati reali (sola lettura). Da pubblicare.

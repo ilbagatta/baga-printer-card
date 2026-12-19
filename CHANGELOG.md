@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-19: bobine da Spoolman
+- Con l'integrazione Spoolman per Home Assistant, ogni slot dell'unità multicolore mostra i grammi rimanenti della bobina e una barra del livello (in rosso sotto il 10%); il tocco apre il sensore Spoolman, il passaggio del mouse mostra marca, nome e grammi.
+- La bobina di uno slot è quella non archiviata la cui posizione Spoolman finisce con `S<n>` o `slot <n>`, per esempio `Kobra X S1`. Nuove opzioni `spoolman` (predefinita `true`), `spoolman_location` (modello con `{n}`) ed `entities.spoolman` (lista per slot); le prime due anche nell'editor visuale.
+- Bobine multicolore di Spoolman: rocchetto con i colori a spicchi.
+- Senza Spoolman la percentuale della stampante compare solo per le bobine riconosciute (`sku`): per le altre la stampante manda sempre 100.
+
 ## 0.3.0 — 2026-12-19: card a due pagine
 - Card aperta divisa in due pagine con schede in alto: *Stampa* (stato, costi, temperature, bobine, consumo, comandi) e *Storico*.
 - Storico in sottopagine da `history_max` stampe (predefinito 10), con frecce ‹ ›, puntini e scorrimento laterale col dito.

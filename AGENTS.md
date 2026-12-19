@@ -55,4 +55,4 @@ HACS propone l'aggiornamento solo con una nuova release.
   sull'HA di casa, sostituzione della card in dashboard.
 - 0.2.0 (2026-12-19): costi e storico delle stampe, provata con jsdom sullo storico reale esportato (sola lettura), pubblicata con release v0.2.0 (commit e2d1c0d).
 - 0.3.0 (2026-12-19): card a due pagine (Stampa / Storico) con storico in sottopagine da 10, provata con jsdom, pubblicata con release v0.3.0.
-- 0.4.0 (2026-12-19): grammi rimanenti delle bobine da Spoolman, provata con jsdom sugli stati reali (sola lettura). Da pubblicare.
+- 0.4.0 (2026-12-19): grammi rimanenti delle bobine da Spoolman, provata con jsdom sugli stati reali (sola lettura), pubblicata con release v0.4.0 (commit 0dd0a6b).

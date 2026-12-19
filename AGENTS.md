@@ -20,6 +20,12 @@ LICENSE                GPL-3.0
   dispositivi con `via_device_id` = stampante (unità multicolore). Presa e consumi solo da config. `entities:` forza le chiavi.
 - `set hass` ridisegna solo se cambia la firma degli stati osservati; corpo ridisegnato (innerHTML) solo se aperta.
 - Grafico: WS `history/history_during_period` (minimal_response), rinfrescato ogni 2 min, medie a intervalli di 2 min, SVG.
+- Costi (0.2.0): prezzo energia da WS `energy/get_prefs` (rete: `number_energy_price`/`entity_energy_price`, sia formato
+  `flow_from` sia piatto) o da config; sensore di energia = `device_consumption` con `stat_rate` = `power` (o stesso dispositivo).
+- Storico stampe: `_fetchJobs()` segmenta la cronologia di `status` (prima fase attiva → `idle`; unknown/unavailable neutri,
+  salvo > 30 min), nome da `file`, esito da `progress`/`stopping`. Grammi = massimo di `filament_used` vicino alla fine
+  (finestra da max(inizio, fine−20 min); scartati i picchi di pochi secondi da centinaia di grammi che la Kobra X manda),
+  in cache in `localStorage`. Energia = somma delle `change` delle statistiche a 5 min. Ricalcolo ogni 10 min e a fine stampa.
 - Comandi pausa/stop/presa: primo tocco arma (3 s, «Confermi?»), secondo esegue.
 - Versione in `VERSION` nel JS e in `CHANGELOG.md`.
 
@@ -41,3 +47,4 @@ HACS propone l'aggiornamento solo con una nuova release.
 
 - 0.1.0 scritta e provata con jsdom (2026-12-13), pubblicata su GitHub `ilbagatta/baga-printer-card` con release v0.1.0. Da fare: installazione da HACS
   sull'HA di casa, sostituzione della card in dashboard.
+- 0.2.0 (2026-12-19): costi e storico delle stampe, provata con jsdom sullo storico reale esportato (sola lettura). Da pubblicare.

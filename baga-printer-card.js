@@ -19,13 +19,21 @@
  *   energy_month: sensor.…
  *   power_max: 1300                # scala della barra della potenza (W)
  *   chart_hours: 3                 # grafico della potenza (0 = niente grafico)
+ *   energy: sensor.…_energy        # facoltativo: energia totale della presa (predefinita: quella del dashboard Energia)
+ *   energy_price: 0.23             # facoltativo: €/kWh (predefinito: prezzo della rete nel dashboard Energia)
+ *   energy_price_entity: sensor.…  # facoltativo: prezzo da un'entità (€/kWh)
+ *   filament_price: 20             # €/kg del filamento
+ *   filament_price_entity: input_number.…   # facoltativo: prezzo da un'entità (€/kg)
+ *   filament_prices: { PLA: 18, PETG: 20, TPU: 30 }   # facoltativo: €/kg per materiale (dal nome del file)
+ *   history_days: 30               # storico delle stampe (0 = niente storico)
+ *   history_max: 10                # stampe elencate
  *   entities:                      # facoltativo: forza singole entità (chiavi in KEYS) e le bobine
  *     status: sensor.…
  *     slots: [sensor.…_slot_1, …]
  */
 (() => {
   const TAG = "baga-printer-card";
-  const VERSION = "0.1.0";
+  const VERSION = "0.2.0";
   if (customElements.get(TAG)) return;
 
   const PLATFORM = "anycubic";
@@ -43,6 +51,11 @@
   const SPEED_IT = { silent: "Silenziosa", standard: "Standard", sport: "Sport", ludicrous: "Ludicrous" };
   const ARM_MS = 3000; // comandi: il primo tocco chiede conferma, il secondo entro 3 s esegue
   const HISTORY_REFRESH = 120000;
+  const JOBS_REFRESH = 600000; // storico delle stampe: ricalcolo ogni 10 min (e alla fine di una stampa)
+  const GAP_OFF = 1800000; // stato non disponibile per più di 30 min: stampante spenta, la stampa è finita lì
+  const ST_IDLE = /^(idle|free|ready|standby)$/;
+  const ST_NONE = /^(unknown|unavailable|none|offline|)$/;
+  const MATERIAL = /_(PLA|PETG|ABS|ASA|TPU|PA|PC)[^_]*_([\d.]+)_/i;
 
   // stato -> etichetta, colore (r,g,b), icona, animazione dell'icona
   const STATES = {
@@ -63,6 +76,14 @@
     return hh ? `${hh}h ${String(mm).padStart(2, "0")}m` : `${mm}m`;
   };
   const kwh = (wh) => (wh === null || isNaN(wh) ? "—" : wh < 1000 ? `${Math.round(wh)} Wh` : `${(wh / 1000).toFixed(2).replace(".", ",")} kWh`);
+  const toMs = (v) => (typeof v === "number" ? (v < 1e11 ? v * 1000 : v) : Date.parse(v));
+  const fileTitle = (f) => String(f || "").replace(/\.(gcode|3mf)$/i, "").replace(/_(PLA|PETG|ABS|ASA|TPU|PA|PC).*$/i, "")
+    .replace(/\(\d+\)/g, "").replace(/[_-]+/g, " ").trim();
+  const money = (v, cur) => {
+    if (v === null || v === undefined || isNaN(v)) return "—";
+    try { return new Intl.NumberFormat("it-IT", { style: "currency", currency: cur || "EUR" }).format(v); }
+    catch (e) { return `${v.toFixed(2).replace(".", ",")} ${cur || "€"}`; }
+  };
   const bad = (s) => s === undefined || s === null || s === "" || /^(unknown|unavailable|none)$/i.test(String(s));
 
   const CSS = `
@@ -189,6 +210,28 @@
     .chart svg { display: block; width: 100%; height: 100%; }
     .chart .cl { position: absolute; top: 2px; right: 12px; font-size: 10px; color: var(--secondary-text-color); }
     .energy { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .sub { font-size: 11.5px; color: var(--secondary-text-color); margin-top: 1px; white-space: nowrap; overflow: hidden;
+           text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    .tile.tot { border-color: rgba(var(--c),.35); background-color: rgba(var(--c),.08); }
+
+    /* storico delle stampe */
+    .hhead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
+    .hhead .sec { flex: 1; margin: 0; }
+    .hhead .chev { margin: 0 4px 0 0; }
+    .hhead[aria-expanded="true"] .chev { transform: rotate(45deg); opacity: 1; }
+    .hsum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .jobs { display: flex; flex-direction: column; gap: 6px; }
+    .jrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; }
+    .jn { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jm, .jd { font-size: 11.5px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+               font-variant-numeric: tabular-nums; }
+    .jd { grid-column: 1 / -1; display: flex; gap: 12px; }
+    .jd span { display: inline-flex; align-items: center; gap: 3px; }
+    .jd ha-icon { --mdc-icon-size: 13px; display: inline-flex; }
+    .jc { grid-row: 1 / 3; grid-column: 2; font-size: 15px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+    .out { font-weight: 600; }
+    .out.ok { color: #10b981; } .out.ko { color: #ef4444; } .out.run { color: rgb(124,92,255); }
+    .hnote { font-size: 11px; color: var(--secondary-text-color); }
 
     /* comandi: come i tasti della heating-summary-card */
     .acts { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 8px; }
@@ -224,6 +267,9 @@
       this._ids = null;
       this._hist = null; // { t: [ms], v: [W] } della potenza
       this._armed = null; // { key, timer }
+      this._jobs = null; // { at, list, from }: stampe ricostruite dallo storico
+      this._prefs = undefined; // preferenze del dashboard Energia (undefined = da leggere)
+      this._histOpen = false; // elenco dello storico aperto
     }
 
     static getStubConfig() { return {}; }
@@ -249,21 +295,38 @@
               { name: "chart_hours", selector: { number: { min: 0, max: 24, step: 1, mode: "box", unit_of_measurement: "h" } } },
             ] },
           ] },
+          { type: "expandable", name: "", title: "Costi e storico", flatten: true, schema: [
+            { name: "energy", selector: { entity: { domain: "sensor", device_class: "energy" } } },
+            { type: "grid", name: "", flatten: true, schema: [
+              { name: "energy_price", selector: { number: { min: 0, max: 5, step: 0.001, mode: "box", unit_of_measurement: "€/kWh" } } },
+              { name: "energy_price_entity", selector: { entity: { domain: ["sensor", "input_number", "number"] } } },
+              { name: "filament_price", selector: { number: { min: 0, max: 500, step: 0.5, mode: "box", unit_of_measurement: "€/kg" } } },
+              { name: "filament_price_entity", selector: { entity: { domain: ["sensor", "input_number", "number"] } } },
+              { name: "history_days", selector: { number: { min: 0, max: 150, step: 1, mode: "box", unit_of_measurement: "giorni" } } },
+              { name: "history_max", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } },
+            ] },
+            { name: "filament_prices", selector: { object: {} } },
+          ] },
         ],
         computeLabel: (s) => ({
           title: "Titolo", icon: "Icona", device_id: "Stampante", compact: "Compatta (si apre al tocco)", plug: "Presa",
           power: "Potenza", current: "Corrente", voltage: "Tensione", energy_today: "Energia oggi", energy_month: "Energia mese",
           power_max: "Scala potenza", chart_hours: "Ore del grafico",
+          energy: "Energia totale (predefinita: dashboard Energia)", energy_price: "Prezzo energia (predefinito: dashboard Energia)",
+          energy_price_entity: "Prezzo energia da entità", filament_price: "Prezzo filamento", filament_price_entity: "Prezzo filamento da entità",
+          filament_prices: "Prezzo per materiale (es. PLA: 18)", history_days: "Giorni di storico", history_max: "Stampe elencate",
         }[s.name] || s.name),
       };
     }
 
     setConfig(config) {
       if (config?.entities != null && (typeof config.entities !== "object" || Array.isArray(config.entities))) throw new Error("'entities' deve essere un elenco chiave: entità");
-      this._config = { compact: true, power_max: 1300, chart_hours: 3, ...(config || {}) };
+      if (config?.filament_prices != null && (typeof config.filament_prices !== "object" || Array.isArray(config.filament_prices))) throw new Error("'filament_prices' deve essere un elenco materiale: €/kg");
+      this._config = { compact: true, power_max: 1300, chart_hours: 3, history_days: 30, history_max: 10, ...(config || {}) };
       this._ids = null;
       this._sig = "";
       this._hist = null;
+      this._jobs = null;
       this._build();
     }
 
@@ -312,7 +375,8 @@
       }
       const slotNum = (id) => Number((id.match(/(\d+)$/) || [])[1] || 0);
       ids.slots = mine.filter((e) => e.translation_key === "ace_slot").map((e) => e.entity_id).sort((a, b) => slotNum(a) - slotNum(b) || a.localeCompare(b));
-      for (const k of ["plug", "power", "current", "voltage", "energy_today", "energy_month"]) if (c[k]) ids[k] = c[k];
+      for (const k of ["plug", "power", "current", "voltage", "energy_today", "energy_month", "energy_price_entity", "filament_price_entity"]) if (c[k]) ids[k] = c[k];
+      if (this._prefs?.priceEntity) ids.energy_price_pref = this._prefs.priceEntity;
       const over = c.entities || {};
       for (const [k, v] of Object.entries(over)) if (v) ids[k] = k === "slots" ? [].concat(v) : v;
       return ids;
@@ -362,7 +426,7 @@
       this._el.card.addEventListener("click", (e) => this._click(e));
       this._el.card.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
-        if (e.target.closest?.("[data-mi], [data-act], .chead")) { e.preventDefault(); this._click(e); }
+        if (e.target.closest?.("[data-mi], [data-act], [data-hist], .chead")) { e.preventDefault(); this._click(e); }
       });
       this._applyOpen();
       if (this._hass) this._update();
@@ -371,6 +435,7 @@
     _click(e) {
       const act = e.target.closest("[data-act]");
       if (act) return this._action(act.dataset.act, act);
+      if (e.target.closest("[data-hist]")) { this._histOpen = !this._histOpen; this._sig = ""; return this._update(); }
       const mi = e.target.closest("[data-mi]");
       if (mi) { e.stopPropagation(); return this._moreInfo(mi.dataset.mi); }
       if (e.target.closest(".chead") && this._config.compact) this._toggle();
@@ -402,8 +467,13 @@
       this._el.icon.setAttribute("icon", this._config.icon || st.i);
       this._el.title.textContent = this._config.title || this._device?.name_by_user || this._device?.name || "Stampante 3D";
       this._el.badges.innerHTML = this._badges(st);
+      // stampa appena finita: lo storico si ricalcola alla prossima apertura
+      if (this._wasActive && !st.active && this._jobs) this._jobs.at = 0;
+      this._wasActive = st.active;
       if (!this._visible()) return;
       this._loadHistory();
+      this._loadPrefs();
+      this._loadJobs();
       this._el.body.innerHTML = this._ids.status ? this._body(st) : '<div class="empty">Nessuna stampante Anycubic trovata: indica <code>device_id</code> o le entità in <code>entities</code>.</div>';
     }
 
@@ -438,14 +508,14 @@
     // ------------------------------------------------------------------ corpo
 
     _body(st) {
-      return [this._job(st), this._progress(st), this._temps(), this._spools(st), this._energy(), this._actions(st)].filter(Boolean).join("");
+      return [this._job(st), this._progress(st), this._cost(st), this._temps(), this._spools(st), this._energy(), this._actions(st), this._history()].filter(Boolean).join("");
     }
 
     _job(st) {
       let file = this._s("file") || "";
       if (bad(file)) file = "";
-      const meta = file.match(/_(PLA|PETG|ABS|ASA|TPU|PA|PC)[^_]*_([\d.]+)_/i);
-      const title = file.replace(/\.(gcode|3mf)$/i, "").replace(/_(PLA|PETG|ABS|ASA|TPU|PA|PC).*$/i, "").replace(/\(\d+\)/g, "").replace(/[_-]+/g, " ").trim();
+      const meta = file.match(MATERIAL);
+      const title = fileTitle(file);
       const pic = this._st("thumbnail")?.attributes?.entity_picture;
       const thumb = pic && file ? `<img src="${esc(pic)}" alt="">` : `<ha-icon icon="${st.i}"></ha-icon>`;
       const sub = title ? (meta ? `${meta[1].toUpperCase()} · ${meta[2]} mm` : esc(st.t)) : st.key === "idle" ? "Nessuna stampa in corso" : esc(st.t);
@@ -455,8 +525,8 @@
           <div class="jtxt"><div class="jt">${title ? esc(title) : esc(this._el.title.textContent)}</div><div class="js">${sub}</div></div></div>${note}`;
     }
 
-    _stat(icon, label, val, id) {
-      return `<div class="tile"${this._mi(id)}><div class="lbl"><ha-icon icon="${icon}"></ha-icon>${label}</div><div class="val">${val}</div></div>`;
+    _stat(icon, label, val, id, sub, cls = "") {
+      return `<div class="tile${cls}"${this._mi(id)}><div class="lbl"><ha-icon icon="${icon}"></ha-icon>${label}</div><div class="val">${val}</div>${sub !== undefined ? `<div class="sub">${sub}</div>` : ""}</div>`;
     }
 
     _progress(st) {
@@ -554,12 +624,227 @@
           return Number(v) * (u === "kWh" ? 1e3 : u === "MWh" ? 1e6 : 1);
         };
         const today = this._st("energy_today");
+        const ep = this._energyPrice();
+        const cell = (icon, label, v, id) => this._stat(icon, label, kwh(v), id, ep === null ? undefined : money(v === null ? null : (v / 1000) * ep, this._cur()));
         en = `<div class="energy">
-            ${this._stat("mdi:calendar-today", "Oggi", kwh(wh("energy_today", today?.state)), ids.energy_today)}
-            ${this._stat("mdi:calendar-arrow-left", "Ieri", kwh(wh("energy_today", today?.attributes?.last_period)), ids.energy_today)}
-            ${this._stat("mdi:calendar-month", "Mese", kwh(wh("energy_month", this._s("energy_month"))), ids.energy_month)}</div>`;
+            ${cell("mdi:calendar-today", "Oggi", wh("energy_today", today?.state), ids.energy_today)}
+            ${cell("mdi:calendar-arrow-left", "Ieri", wh("energy_today", today?.attributes?.last_period), ids.energy_today)}
+            ${cell("mdi:calendar-month", "Mese", wh("energy_month", this._s("energy_month")), ids.energy_month)}</div>`;
       }
       return `<div class="sec">Consumo</div>${pwr}${en}`;
+    }
+
+    // ------------------------------------------------------------------ costi
+
+    _cur() { return this._hass.config?.currency || "EUR"; }
+
+    // prezzo da un'entità, riportato all'unità voluta (kWh o kg) se l'unità è per Wh, MWh o g
+    _priceOf(id, per) {
+      const s = id && this._hass.states[id];
+      if (!s || !isNum(s.state)) return null;
+      const v = Number(s.state), u = String(s.attributes?.unit_of_measurement || "").replace(/\s/g, "");
+      if (per === "kWh") return /\/Wh$/i.test(u) ? v * 1e3 : /\/MWh$/i.test(u) ? v / 1e3 : v;
+      return /\/g$/i.test(u) ? v * 1e3 : v;
+    }
+
+    _energyPrice() {
+      const c = this._config;
+      if (c.energy_price_entity) return this._priceOf(c.energy_price_entity, "kWh");
+      if (isNum(c.energy_price)) return Number(c.energy_price);
+      if (this._prefs?.priceEntity) return this._priceOf(this._prefs.priceEntity, "kWh");
+      return isNum(this._prefs?.price) ? Number(this._prefs.price) : null;
+    }
+
+    _filPrice(mat) {
+      const c = this._config, map = c.filament_prices || {};
+      if (mat) {
+        const k = Object.keys(map).find((m) => m.toUpperCase() === String(mat).toUpperCase());
+        if (k && isNum(map[k])) return Number(map[k]);
+      }
+      if (c.filament_price_entity) return this._priceOf(c.filament_price_entity, "kg");
+      return isNum(c.filament_price) ? Number(c.filament_price) : null;
+    }
+
+    _energyId() { return this._config.energy || this._prefs?.energy || null; }
+
+    // costo di una stampa: { fil, en, tot } in valuta (null se manca il dato o il prezzo)
+    _costOf(grams, wh, file) {
+      const mat = (String(file || "").match(MATERIAL) || [])[1];
+      const fp = this._filPrice(mat), ep = this._energyPrice();
+      const fil = grams !== null && grams !== undefined && fp !== null ? (grams / 1000) * fp : null;
+      const en = wh !== null && wh !== undefined && ep !== null ? (wh / 1000) * ep : null;
+      return { fil, en, tot: fil === null && en === null ? null : (fil || 0) + (en || 0), mat };
+    }
+
+    _cost(st) {
+      if (!st.active) return "";
+      const grams = this._n("filament");
+      const job = this._jobs?.list?.find((j) => !j.end);
+      const wh = job ? job.wh : null;
+      const file = this._s("file");
+      if (this._filPrice((String(file || "").match(MATERIAL) || [])[1]) === null && this._energyPrice() === null) return "";
+      const c = this._costOf(grams, wh, file), cur = this._cur();
+      return `<div class="sec">Costo della stampa</div><div class="energy">
+          ${this._stat("mdi:printer-3d-nozzle", "Filamento", money(c.fil, cur), this._ids.filament, grams === null ? "—" : `${Math.round(grams)} g`)}
+          ${this._stat("mdi:lightning-bolt", "Energia", money(c.en, cur), this._energyId(), wh === null ? "—" : `≈ ${kwh(wh)}`)}
+          ${this._stat("mdi:cash", "Totale", money(c.tot, cur), null, "finora", " tot")}</div>`;
+    }
+
+    // preferenze del dashboard Energia: prezzo della rete e sensore di energia legato alla presa
+    _loadPrefs() {
+      const conn = this._hass.connection;
+      if (this._prefs !== undefined || this._prefsBusy || !conn) return;
+      this._prefsBusy = true;
+      conn.sendMessagePromise({ type: "energy/get_prefs" })
+        .then((p) => {
+          let price = null, priceEntity = null;
+          for (const g of (p?.energy_sources || []).filter((x) => x.type === "grid")) {
+            for (const f of g.flow_from || [g]) {
+              if (!priceEntity && f.entity_energy_price) priceEntity = f.entity_energy_price;
+              if (price === null && isNum(f.number_energy_price)) price = Number(f.number_energy_price);
+            }
+          }
+          const reg = this._hass.entities || {}, list = p?.device_consumption || [];
+          const near = this._ids.power || this._ids.plug, dev = near && reg[near]?.device_id;
+          const hit = list.find((d) => near && d.stat_rate === near) || list.find((d) => dev && reg[d.stat_consumption]?.device_id === dev);
+          this._prefs = { price, priceEntity, energy: hit?.stat_consumption || null };
+          if (priceEntity) this._ids.energy_price_pref = priceEntity; // osservata: il prezzo cambia il disegno
+        })
+        .catch(() => { this._prefs = {}; })
+        .finally(() => { this._prefsBusy = false; if (this._visible()) { this._sig = ""; this._update(); } });
+    }
+
+    // ------------------------------------------------------------------ storico delle stampe (dal recorder di HA)
+
+    _loadJobs() {
+      const days = Number(this._config.history_days) || 0;
+      if (!days || !this._ids.status || !this._hass.connection || this._jobsBusy || this._prefs === undefined) return;
+      if (this._jobs && Date.now() - this._jobs.at < JOBS_REFRESH) return;
+      this._jobsBusy = true;
+      this._fetchJobs(days)
+        .then((list) => { this._jobs = { at: Date.now(), list }; })
+        .catch(() => { this._jobs = { at: Date.now(), list: this._jobs?.list || [], err: true }; })
+        .finally(() => { this._jobsBusy = false; if (this._visible()) { this._sig = ""; this._update(); } });
+    }
+
+    async _fetchJobs(days) {
+      const ids = this._ids, conn = this._hass.connection, now = Date.now(), from = now - days * 864e5;
+      const iso = (t) => new Date(t).toISOString();
+      const hist = (ents, a, b) => conn.sendMessagePromise({ type: "history/history_during_period", start_time: iso(a), end_time: iso(b),
+        entity_ids: ents, minimal_response: true, no_attributes: true, significant_changes_only: false });
+      const res = await hist([ids.status, ids.file, ids.progress].filter(Boolean), from, now);
+      const rows = (id) => (res?.[id] || []).map((r) => [toMs(r.lu ?? r.lc), String(r.s ?? "")]).filter((p) => p[0]).sort((a, b) => a[0] - b[0]);
+
+      // una stampa va dalla prima fase attiva (riscaldamento, livellamento, stampa, …) al ritorno su idle;
+      // unknown/unavailable non contano, salvo che durino più di 30 min (stampante spenta)
+      const jobs = [];
+      let cur = null, none = null;
+      const close = (t) => { cur.end = t; jobs.push(cur); cur = null; };
+      for (const [t, raw] of rows(ids.status)) {
+        const s = raw.toLowerCase();
+        if (ST_NONE.test(s)) { if (cur && none === null) none = t; continue; }
+        if (ST_IDLE.test(s)) { if (cur) close(none !== null && t - none > GAP_OFF ? none : t); none = null; continue; }
+        if (cur && none !== null && t - none > GAP_OFF) close(none);
+        none = null;
+        if (!cur) cur = { start: t, end: null, printed: false, stopped: false };
+        if (s === "printing" || s.includes("pause")) cur.printed = true;
+        if (/stop|cancel/.test(s)) cur.stopped = true;
+      }
+      if (cur) { if (none !== null && now - none > GAP_OFF) close(none); else jobs.push(cur); }
+
+      const files = rows(ids.file), progs = rows(ids.progress);
+      const list = jobs.filter((j) => j.printed);
+      for (const j of list) {
+        const e = j.end ?? now;
+        const f = files.filter(([t, v]) => t >= j.start - 60e3 && t <= e + 180e3 && !bad(v) && v.trim());
+        j.file = f.length ? f[f.length - 1][1] : "";
+        const p = progs.filter(([t, v]) => t >= j.start && t <= e + 60e3 && isNum(v)).map(([, v]) => Number(v));
+        j.prog = p.length ? Math.max(...p) : null;
+        j.outcome = !j.end ? "run" : j.stopped ? "ko" : j.prog !== null && j.prog >= 99 ? "ok" : "ko";
+      }
+
+      // filamento: il sensore sale durante la stampa e torna a 0 alla fine; vale il massimo vicino alla fine
+      if (ids.filament) {
+        const key = `${TAG}:fil:${ids.filament}`;
+        let cache = {};
+        try { cache = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { cache = {}; }
+        for (const j of list) {
+          if (!j.end) { j.grams = this._n("filament"); continue; }
+          if (isNum(cache[j.start])) { j.grams = Number(cache[j.start]); continue; }
+          // dall'inizio della stampa al più tardi: prima il sensore ha ancora il valore della stampa precedente
+          const r = await hist([ids.filament], Math.max(j.start, j.end - 20 * 60e3), j.end + 3 * 60e3).catch(() => null);
+          // il sensore cresce a piccoli passi; la stampante manda a volte per pochi secondi un valore enorme (picco): scartato
+          let prev = null, best = null;
+          for (const v of (r?.[ids.filament] || []).map((x) => x.s).filter(isNum).map(Number)) {
+            if (prev !== null && v - prev > Math.max(20, prev * 0.5)) continue;
+            prev = v;
+            best = best === null ? v : Math.max(best, v);
+          }
+          j.grams = best;
+          if (j.grams !== null && now - j.end > 5 * 60e3) cache[j.start] = j.grams;
+        }
+        const keep = {};
+        for (const j of list) if (isNum(cache[j.start])) keep[j.start] = cache[j.start];
+        try { localStorage.setItem(key, JSON.stringify(keep)); } catch (e) { /* niente cache */ }
+      }
+
+      // energia: statistiche a 5 minuti del sensore di energia della presa (variazione per intervallo)
+      const eid = this._energyId();
+      if (eid && list.length) {
+        const t0 = Math.min(...list.map((j) => j.start)) - 5 * 60e3;
+        const st = await conn.sendMessagePromise({ type: "recorder/statistics_during_period", start_time: iso(t0), end_time: iso(now),
+          statistic_ids: [eid], period: "5minute", types: ["change"], units: { energy: "Wh" } }).catch(() => null);
+        const b = (st?.[eid] || []).map((x) => [toMs(x.start), Number(x.change)]).filter((x) => x[0] && !isNaN(x[1]));
+        for (const j of list) {
+          const e = j.end ?? now, sel = b.filter(([t]) => t + 300e3 > j.start && t < e);
+          j.wh = sel.length ? sel.reduce((a, [, v]) => a + v, 0) : null;
+        }
+      }
+      list.forEach((j) => { if (j.grams === undefined) j.grams = null; if (j.wh === undefined) j.wh = null; });
+      // partenze annullate subito (meno di 5 min e niente filamento): non sono stampe
+      return list.filter((j) => !(j.outcome === "ko" && j.end - j.start < 5 * 60e3 && (j.grams ?? 0) < 0.5)).reverse(); // dalla più recente
+    }
+
+    _history() {
+      const days = Number(this._config.history_days) || 0;
+      if (!days || !this._ids.status) return "";
+      const head = (extra) => `<div class="hhead" data-hist role="button" tabindex="0" aria-expanded="${this._histOpen}">
+          <div class="sec">Storico stampe · ${days} giorni</div>${extra || ""}<div class="chev"></div></div>`;
+      if (!this._jobs) return `${head()}<div class="empty">Caricamento…</div>`;
+      const list = this._jobs.list, cur = this._cur();
+      if (!list.length) return `${head()}<div class="empty">${this._jobs.err ? "Storico non disponibile." : "Nessuna stampa nel periodo."}</div>`;
+      const sum = { g: 0, wh: 0, fil: 0, en: 0, tot: 0, hasG: false, hasWh: false, hasF: false, hasE: false };
+      const rows = list.map((j) => {
+        if (!j.end) j.grams = this._n("filament"); // stampa in corso: grammi dal sensore
+        const c = this._costOf(j.grams, j.wh, j.file);
+        if (j.grams !== null) { sum.g += j.grams; sum.hasG = true; }
+        if (j.wh !== null) { sum.wh += j.wh; sum.hasWh = true; }
+        if (c.fil !== null) { sum.fil += c.fil; sum.hasF = true; }
+        if (c.en !== null) { sum.en += c.en; sum.hasE = true; }
+        if (c.tot !== null) sum.tot += c.tot;
+        return { j, c };
+      });
+      const out = { ok: "Completata", ko: "Interrotta", run: "In corso" };
+      const tiles = `<div class="hsum">
+          ${this._stat("mdi:counter", "Stampe", String(list.length), null, `${list.filter((j) => j.outcome === "ok").length} complete`)}
+          ${this._stat("mdi:printer-3d-nozzle", "Filamento", sum.hasG ? `${Math.round(sum.g)} g` : "—", null, sum.hasF ? money(sum.fil, cur) : "—")}
+          ${this._stat("mdi:lightning-bolt", "Energia", sum.hasWh ? kwh(sum.wh) : "—", null, sum.hasE ? money(sum.en, cur) : "—")}
+          ${this._stat("mdi:cash", "Totale", sum.hasF || sum.hasE ? money(sum.tot, cur) : "—", null, `${days} giorni`, " tot")}</div>`;
+      if (!this._histOpen) return `${head()}${tiles}`;
+      const max = Math.max(1, Number(this._config.history_max) || 10);
+      const fmt = (t) => new Date(t).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const items = rows.slice(0, max).map(({ j, c }) => {
+        const h = ((j.end ?? Date.now()) - j.start) / 3600e3;
+        return `<div class="tile jrow">
+            <div class="jn" title="${esc(j.file)}">${esc(fileTitle(j.file) || "Senza nome")}</div>
+            <div class="jc">${money(c.tot, cur)}</div>
+            <div class="jm">${fmt(j.start)} · ${dur(h)}${c.mat ? ` · ${esc(c.mat.toUpperCase())}` : ""} · <span class="out ${j.outcome}">${out[j.outcome]}</span></div>
+            <div class="jd"><span><ha-icon icon="mdi:printer-3d-nozzle"></ha-icon>${j.grams === null ? "—" : `${Math.round(j.grams)} g`} · ${money(c.fil, cur)}</span>
+              <span><ha-icon icon="mdi:lightning-bolt"></ha-icon>${kwh(j.wh)} · ${money(c.en, cur)}</span></div></div>`;
+      }).join("");
+      const ep = this._energyPrice(), fp = this._filPrice(null);
+      const note = `Prezzi attuali: ${ep === null ? "energia non impostata" : `${String(ep).replace(".", ",")} €/kWh`} · ${fp === null && !this._config.filament_prices ? "filamento non impostato" : fp === null ? "filamento per materiale" : `${String(fp).replace(".", ",")} €/kg`}${list.length > max ? ` · ultime ${max} di ${list.length}` : ""}`;
+      return `${head()}${tiles}<div class="jobs">${items}</div><div class="hnote">${note}</div>`;
     }
 
     // ------------------------------------------------------------------ grafico della potenza (storico di HA, senza librerie)

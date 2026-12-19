@@ -12,6 +12,10 @@ Card Lovelace per le stampanti 3D Anycubic (integrazione `anycubic`, per esempio
   ora di fine, tempo trascorso, filamento; ugello e piatto con obiettivo; ventola, velocità, firmware; bobine
   dell'unità multicolore; consumo della presa con grafico delle ultime ore e energia di oggi, ieri e del mese;
   comandi camera, pausa/riprendi e stop (durante la stampa) o presa (a stampante ferma).
+- **Costi**: durante la stampa, costo finora di filamento, energia e totale; accanto all'energia di oggi, ieri e del mese
+  il suo costo.
+- **Storico delle stampe** degli ultimi giorni (predefiniti 30): totali del periodo (stampe, filamento, energia, costo) e,
+  con un tocco, l'elenco con data, durata, materiale, esito e costo di filamento, energia e totale di ogni stampa.
 - I comandi chiedono conferma: primo tocco «Confermi?», secondo tocco entro 3 s.
 - Tocco su un valore → dettagli dell'entità.
 
@@ -28,6 +32,25 @@ installa *Baga Printer Card* e ricarica il browser.
 
 ### Manuale
 Copia `baga-printer-card.js` in `/config/www/` e aggiungi la risorsa `/local/baga-printer-card.js` (tipo *JavaScript module*).
+
+## Costi e storico
+
+- **Prezzo dell'energia**: per impostazione predefinita quello della rete nel dashboard Energia di Home Assistant (numero
+  fisso o entità). Si forza con `energy_price` (€/kWh) o `energy_price_entity`.
+- **Energia della stampa**: dalle statistiche a 5 minuti del sensore di energia della presa. Per impostazione predefinita
+  è quello del dashboard Energia (consumo del dispositivo) legato a `power` o alla presa; si forza con `energy`.
+- **Prezzo del filamento**: `filament_price` (€/kg) o `filament_price_entity`; `filament_prices` dà un prezzo per
+  materiale, letto dal nome del file (`…_PETG_0.2_…`). I grammi sono quelli del sensore «filamento usato» dell'integrazione.
+- **Storico**: le stampe si ricostruiscono dal recorder di Home Assistant: una stampa va dalla prima fase attiva al ritorno
+  della stampante su «idle». Restano visibili quanto lo storico del recorder (`purge_keep_days`). Esito: *Completata*
+  (avanzamento al 100%), *Interrotta*, *In corso*. I costi usano i prezzi attuali.
+
+```yaml
+filament_price: 22
+filament_prices: { PLA: 18, PETG: 20, TPU: 30 }
+history_days: 30
+history_max: 10
+```
 
 ## Configurazione
 
@@ -52,6 +75,12 @@ energy_month: sensor.stampante_energia_mese
 | `energy_today`, `energy_month` | — | sensori di energia (Wh, kWh o MWh) |
 | `power_max` | `1300` | fondo scala della barra della potenza (W) |
 | `chart_hours` | `3` | ore del grafico della potenza; `0` lo nasconde |
+| `energy` | dal dashboard Energia | sensore di energia totale della presa (per l'energia di ogni stampa) |
+| `energy_price`, `energy_price_entity` | prezzo della rete del dashboard Energia | €/kWh |
+| `filament_price`, `filament_price_entity` | — | €/kg |
+| `filament_prices` | — | €/kg per materiale, es. `{ PLA: 18, PETG: 20 }` |
+| `history_days` | `30` | giorni dello storico delle stampe; `0` lo nasconde |
+| `history_max` | `10` | stampe elencate (i totali contano tutto il periodo) |
 | `entities` | — | forza singole entità: `status`, `progress`, `layer`, `layers`, `remaining`, `elapsed`, `file`, `filament`, `nozzle`, `bed`, `nozzle_target`, `bed_target`, `fan`, `speed`, `paused`, `printing`, `pause_reason`, `firmware`, `thumbnail`, `camera`, `pause`, `resume`, `stop`, `loaded_slot`, `slots` (lista) |
 
 Le entità della stampante si trovano da sole nel registro (piattaforma `anycubic` e `translation_key`), comprese quelle

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-19: nomi delle stampe
+- Matita accanto al nome della stampa (in corso e nello Storico): si scrive un nome nuovo, Invio o ✓ salva, Esc o ✕ annulla; un nome vuoto torna al nome del file.
+- I nomi si salvano in una lista Da fare di Home Assistant (predefinita `todo.nomi_stampe`, da creare con l'integrazione Local To-do), una voce per stampa riconosciuta dall'ora di inizio: valgono per tutti gli utenti e i dispositivi e si aggiornano subito ovunque.
+- Nuova opzione `names_list`, anche nell'editor visuale.
+- Nuova opzione `spoolman_url`: link «Spoolman ↗» accanto al titolo «Unità multicolore», apre l'elenco delle bobine in una nuova scheda.
+
 ## 0.4.0 — 2026-12-19: bobine da Spoolman
 - Con l'integrazione Spoolman per Home Assistant, ogni slot dell'unità multicolore mostra i grammi rimanenti della bobina e una barra del livello (in rosso sotto il 10%); il tocco apre il sensore Spoolman, il passaggio del mouse mostra marca, nome e grammi.
 - La bobina di uno slot è quella non archiviata la cui posizione Spoolman finisce con `S<n>` o `slot <n>`, per esempio `Kobra X S1`. Nuove opzioni `spoolman` (predefinita `true`), `spoolman_location` (modello con `{n}`) ed `entities.spoolman` (lista per slot); le prime due anche nell'editor visuale.

@@ -27,7 +27,9 @@
  *   filament_prices: { PLA: 18, PETG: 20, TPU: 30 }   # facoltativo: €/kg per materiale (dal nome del file)
  *   history_days: 30               # storico delle stampe (0 = niente storico)
  *   history_max: 10                # stampe per sottopagina nella pagina «Storico»
+ *   names_list: todo.nomi_stampe   # lista Da fare dove salvare i nomi dati alle stampe (predefinita se esiste)
  *   spoolman: true                 # predefinito true: grammi rimanenti delle bobine dall'integrazione Spoolman
+ *   spoolman_url: http://spoolman.local:7912   # facoltativo: link a Spoolman accanto alle bobine
  *   spoolman_location: "Kobra X S{n}"   # facoltativo: posizione Spoolman dello slot n (predefinito: finisce con S<n>)
  *   entities:                      # facoltativo: forza singole entità (chiavi in KEYS) e le bobine
  *     status: sensor.…
@@ -36,11 +38,13 @@
  */
 (() => {
   const TAG = "baga-printer-card";
-  const VERSION = "0.4.0";
+  const VERSION = "0.5.0";
   if (customElements.get(TAG)) return;
 
   const PLATFORM = "anycubic";
   const SPOOLMAN = "spoolman"; // integrazione Spoolman: un sensore per bobina (stato = grammi rimanenti, attributo location)
+  const NAMES_LIST = "todo.nomi_stampe"; // lista Da fare dei nomi dati alle stampe (summary = nome, description = start=<ms>)
+  const NAME_TOL = 90e3; // stessa stampa se l'inizio differisce meno di 90 s
   const SPOOL_LOW = 10; // % rimanente sotto cui la bobina è segnata in rosso
   // chiave della card -> [dominio, translation_key] dell'integrazione
   const KEYS = {
@@ -145,6 +149,9 @@
     .lbl ha-icon { --mdc-icon-size: 13px; display: inline-flex; }
     .val { font-size: 15px; font-weight: 600; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
     .sec { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--secondary-text-color); margin-bottom: -6px; }
+    .sec.lnk { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .sec.lnk a { display: inline-flex; align-items: center; gap: 3px; color: var(--primary-color); text-decoration: none; --mdc-icon-size: 13px; }
+    .sec.lnk a:hover, .sec.lnk a:focus-visible { text-decoration: underline; outline: none; }
 
     /* lavoro in corso */
     .job { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -152,7 +159,16 @@
              background: rgba(128,128,128,.10); color: rgb(var(--c2)); --mdc-icon-size: 28px; }
     .thumb img { width: 100%; height: 100%; object-fit: contain; }
     .jtxt { flex: 1; min-width: 0; }
-    .jt { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jt { font-size: 15px; font-weight: 600; }
+    .jt, .jn { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .renb { flex: none; display: inline-flex; padding: 2px; border-radius: 6px; cursor: pointer; opacity: .55; --mdc-icon-size: 15px; color: var(--secondary-text-color); }
+    .renb:hover, .renb:focus-visible { opacity: 1; outline: none; background: rgba(128,128,128,.15); }
+    .renf { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+    .renf input { flex: 1; min-width: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--primary-text-color);
+                  background: rgba(128,128,128,.12); border: 1px solid var(--primary-color); border-radius: 8px; padding: 4px 8px; outline: none; }
+    .renf .renb { opacity: 1; --mdc-icon-size: 18px; padding: 4px; }
+    .renf .renb.ok { color: var(--primary-color); }
     .js { font-size: 12.5px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .warnbox { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; font-size: 13px;
                background: rgba(245,158,11,.14); color: color-mix(in srgb, #f59e0b 75%, var(--primary-text-color)); }
@@ -248,7 +264,7 @@
     .hsum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
     .jobs { display: flex; flex-direction: column; gap: 6px; }
     .jrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; }
-    .jn { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jn { font-size: 13.5px; font-weight: 600; }
     .jm, .jd { font-size: 11.5px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                font-variant-numeric: tabular-nums; }
     .jd { grid-column: 1 / -1; display: flex; gap: 12px; }
@@ -332,10 +348,12 @@
               { name: "history_days", selector: { number: { min: 0, max: 150, step: 1, mode: "box", unit_of_measurement: "giorni" } } },
               { name: "history_max", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } },
             ] },
+            { name: "names_list", selector: { entity: { domain: "todo" } } },
             { name: "filament_prices", selector: { object: {} } },
           ] },
           { type: "expandable", name: "", title: "Bobine (Spoolman)", flatten: true, schema: [
             { name: "spoolman", selector: { boolean: {} } },
+            { name: "spoolman_url", selector: { text: { type: "url" } } },
             { name: "spoolman_location", selector: { text: {} } },
           ] },
         ],
@@ -345,8 +363,9 @@
           power_max: "Scala potenza", chart_hours: "Ore del grafico",
           energy: "Energia totale (predefinita: dashboard Energia)", energy_price: "Prezzo energia (predefinito: dashboard Energia)",
           energy_price_entity: "Prezzo energia da entità", filament_price: "Prezzo filamento", filament_price_entity: "Prezzo filamento da entità",
-          filament_prices: "Prezzo per materiale (es. PLA: 18)", history_days: "Giorni di storico", history_max: "Stampe per sottopagina",
+          filament_prices: "Prezzo per materiale (es. PLA: 18)", history_days: "Giorni di storico", history_max: "Stampe per sottopagina", names_list: "Lista Da fare dei nomi delle stampe (predefinita: todo.nomi_stampe)",
           spoolman: "Grammi rimanenti da Spoolman", spoolman_location: "Posizione Spoolman dello slot (es. Kobra X S{n})",
+          spoolman_url: "Indirizzo di Spoolman (link accanto alle bobine)",
         }[s.name] || s.name),
       };
     }
@@ -387,6 +406,7 @@
       clearInterval(this._tick);
       this._tick = null;
       this._disarm();
+      this._unsubNames();
     }
 
     // ------------------------------------------------------------------ entità
@@ -408,6 +428,7 @@
       const slotNum = (id) => Number((id.match(/(\d+)$/) || [])[1] || 0);
       ids.slots = mine.filter((e) => e.translation_key === "ace_slot").map((e) => e.entity_id).sort((a, b) => slotNum(a) - slotNum(b) || a.localeCompare(b));
       for (const k of ["plug", "power", "current", "voltage", "energy_today", "energy_month", "energy_price_entity", "filament_price_entity"]) if (c[k]) ids[k] = c[k];
+      ids.names = c.names_list || (hass.states[NAMES_LIST] ? NAMES_LIST : null);
       if (this._prefs?.priceEntity) ids.energy_price_pref = this._prefs.priceEntity;
       // bobine Spoolman: i sensori principali (senza translation_key); quale slot si decide da «location» al disegno
       ids.spoolman = c.spoolman === false ? [] : Object.values(reg)
@@ -465,8 +486,13 @@
       this._el = { card: $("ha-card"), head: $(".chead"), icon: $(".cicon ha-icon"), title: $(".ctitle"), badges: $(".badges"), body: $(".kids") };
       this._el.card.addEventListener("click", (e) => this._click(e));
       this._el.card.addEventListener("keydown", (e) => {
+        if (e.target.closest?.(".renf input")) {
+          if (e.key === "Enter") { e.preventDefault(); this._rename("ok"); }
+          else if (e.key === "Escape") { e.preventDefault(); this._rename("no"); }
+          return;
+        }
         if (e.key !== "Enter" && e.key !== " ") return;
-        if (e.target.closest?.("[data-mi], [data-act], [data-tab], [data-pg], .chead")) { e.preventDefault(); this._click(e); }
+        if (e.target.closest?.("[data-mi], [data-act], [data-tab], [data-pg], [data-ren], .chead")) { e.preventDefault(); this._click(e); }
       });
       // storico: scorrimento a destra/sinistra sull'elenco cambia sottopagina
       this._el.body.addEventListener("touchstart", (e) => { this._sw = e.touches.length === 1 && e.target.closest?.(".jobs") ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
@@ -481,10 +507,13 @@
     }
 
     _click(e) {
+      if (e.target.closest(".renf input")) return;
+      const ren = e.target.closest("[data-ren]");
+      if (ren) { e.stopPropagation(); return this._rename(ren.dataset.ren); }
       const act = e.target.closest("[data-act]");
       if (act) return this._action(act.dataset.act, act);
       const tab = e.target.closest("[data-tab]");
-      if (tab) { if (this._tab !== tab.dataset.tab) { this._tab = tab.dataset.tab; this._hpage = 0; this._sig = ""; this._update(); } return; }
+      if (tab) { if (this._tab !== tab.dataset.tab) { this._edit = null; this._tab = tab.dataset.tab; this._hpage = 0; this._sig = ""; this._update(); } return; }
       const pg = e.target.closest("[data-pg]");
       if (pg) return this._goPage(Number(pg.dataset.pg));
       const mi = e.target.closest("[data-mi]");
@@ -493,6 +522,7 @@
     }
 
     _goPage(d) {
+      if (this._edit) return;
       const n = this._pages();
       const p = Math.min(Math.max(this._hpage + d, 0), n - 1);
       if (p === this._hpage) return;
@@ -506,6 +536,7 @@
     _hasHistory() { return !!(Number(this._config.history_days) && this._ids.status); }
 
     _toggle() {
+      this._edit = null;
       this._open = !this._open;
       if (this._open) { this._tab = "main"; this._hpage = 0; } // si riapre sulla pagina della stampa
       this._applyOpen();
@@ -539,6 +570,8 @@
       this._loadHistory();
       this._loadPrefs();
       this._loadJobs();
+      this._subNames();
+      if (this._edit) return; // nome in modifica: il corpo non si ridisegna finché non si conferma o annulla
       this._el.body.innerHTML = this._ids.status ? this._body(st) : '<div class="empty">Nessuna stampante Anycubic trovata: indica <code>device_id</code> o le entità in <code>entities</code>.</div>';
     }
 
@@ -585,14 +618,15 @@
       let file = this._s("file") || "";
       if (bad(file)) file = "";
       const meta = file.match(MATERIAL);
-      const title = fileTitle(file);
+      const last = this._jobs?.list?.[0], cj = last && file && last.file === file ? last : null; // stampa in corso o ultima
+      const title = cj ? this._jobName(cj) : fileTitle(file);
       const pic = this._st("thumbnail")?.attributes?.entity_picture;
       const thumb = pic && file ? `<img src="${esc(pic)}" alt="">` : `<ha-icon icon="${st.i}"></ha-icon>`;
       const sub = title ? (meta ? `${meta[1].toUpperCase()} · ${meta[2]} mm` : esc(st.t)) : st.key === "idle" ? "Nessuna stampa in corso" : esc(st.t);
       const reason = this._s("pause_reason");
       const note = st.key === "paused" && !bad(reason) ? `<div class="warnbox"><ha-icon icon="mdi:alert"></ha-icon><span>${esc(reason)}</span></div>` : "";
       return `<div class="job"><div class="thumb"${this._mi(pic && file ? this._ids.thumbnail : null)}>${thumb}</div>
-          <div class="jtxt"><div class="jt">${title ? esc(title) : esc(this._el.title.textContent)}</div><div class="js">${sub}</div></div></div>${note}`;
+          <div class="jtxt"><div class="jt">${cj ? this._nameHtml(cj) : `<span class="nm">${title ? esc(title) : esc(this._el.title.textContent)}</span>`}</div><div class="js">${sub}</div></div></div>${note}`;
     }
 
     _stat(icon, label, val, id, sub, cls = "") {
@@ -706,7 +740,10 @@
             <div class="reel${mc ? " mc" : ""}"></div><div class="m">${empty ? "Vuoto" : esc(mat)}</div>
             <div class="s">${on ? "IN USO" : `SLOT ${n}`}${info}</div>${lvl}</div>`;
       }).join("");
-      return `<div class="sec">Unità multicolore</div><div class="spools" style="--n:${Math.min(slots.length, 4)}">${html}</div>`;
+      const url = /^https?:\/\//i.test(String(this._config.spoolman_url || "").trim()) ? String(this._config.spoolman_url).trim().replace(/\/+$/, "") : "";
+      const head = url ? `<div class="sec lnk"><span>Unità multicolore</span><a href="${esc(url)}/spool" target="_blank" rel="noopener noreferrer" title="Apri Spoolman">Spoolman<ha-icon icon="mdi:open-in-new"></ha-icon></a></div>`
+        : `<div class="sec">Unità multicolore</div>`;
+      return `${head}<div class="spools" style="--n:${Math.min(slots.length, 4)}">${html}</div>`;
     }
 
     _energy() {
@@ -916,6 +953,85 @@
       return list.filter((j) => !(j.outcome === "ko" && j.end - j.start < 5 * 60e3 && (j.grams ?? 0) < 0.5)).reverse(); // dalla più recente
     }
 
+    // ------------------------------------------------------------------ nomi delle stampe (lista Da fare condivisa)
+
+    _subNames() {
+      const id = this._ids.names, conn = this._hass.connection;
+      if (this._namesFor === id) return;
+      this._unsubNames();
+      this._namesFor = id;
+      this._names = [];
+      if (!id || !conn?.subscribeMessage) return;
+      const msg = { type: "todo/item/subscribe", entity_id: id };
+      this._namesUnsub = conn.subscribeMessage((ev) => {
+        this._names = (ev?.items || []).map((it) => {
+          const m = String(it.description || "").match(/start=(\d+)/);
+          return m && String(it.summary || "").trim() ? { uid: it.uid, start: Number(m[1]), name: String(it.summary).trim() } : null;
+        }).filter(Boolean);
+        if (this._visible() && !this._edit) { this._sig = ""; this._update(); }
+      }, msg).catch(() => { this._namesUnsub = null; });
+    }
+
+    _unsubNames() {
+      const u = this._namesUnsub;
+      this._namesUnsub = null;
+      this._namesFor = undefined;
+      if (u) Promise.resolve(u).then((f) => typeof f === "function" && f()).catch(() => {});
+    }
+
+    _nameItem(j) { return (this._names || []).find((n) => Math.abs(n.start - j.start) < NAME_TOL); }
+    _jobName(j) { return this._nameItem(j)?.name || fileTitle(j.file) || "Senza nome"; }
+
+    _nameHtml(j) {
+      const k = String(Math.round(j.start));
+      if (this._edit?.k === k) {
+        return `<span class="renf"><input type="text" maxlength="120" value="${esc(this._edit.v)}" aria-label="Nome della stampa">
+          <span class="renb ok" data-ren="ok" role="button" tabindex="0" title="Salva"><ha-icon icon="mdi:check"></ha-icon></span>
+          <span class="renb" data-ren="no" role="button" tabindex="0" title="Annulla"><ha-icon icon="mdi:close"></ha-icon></span></span>`;
+      }
+      const pen = this._ids.names && this._hass.states[this._ids.names]
+        ? `<span class="renb" data-ren="${k}" role="button" tabindex="0" title="Rinomina"><ha-icon icon="mdi:pencil"></ha-icon></span>` : "";
+      return `<span class="nm">${esc(this._jobName(j))}</span>${pen}`;
+    }
+
+    // data-ren: <inizio> apre la modifica, «ok» salva, «no» annulla; nome vuoto = torna al nome del file
+    async _rename(what) {
+      if (what === "no") { this._edit = null; this._sig = ""; return this._update(); }
+      if (what !== "ok") {
+        const j = this._jobs?.list?.find((x) => String(Math.round(x.start)) === what);
+        if (!j) return;
+        this._edit = { k: what, v: this._jobName(j), j };
+        this._el.body.innerHTML = this._body(this._status()); // _update non ridisegna il corpo durante la modifica
+        const inp = this._el.body.querySelector(".renf input");
+        if (inp) { inp.focus(); inp.select(); }
+        return;
+      }
+      const ed = this._edit, inp = this._el.body.querySelector(".renf input");
+      if (!ed) return;
+      const name = (inp ? inp.value : ed.v).trim().replace(/\s+/g, " ");
+      this._edit = null;
+      const j = ed.j, item = this._nameItem(j), list = this._ids.names;
+      const auto = fileTitle(j.file) || "Senza nome";
+      try {
+        if (!name || name === auto) { if (item) await this._hass.callService("todo", "remove_item", { item: item.uid }, { entity_id: list }); }
+        else if (item) { if (item.name !== name) await this._hass.callService("todo", "update_item", { item: item.uid, rename: name }, { entity_id: list }); }
+        else {
+          const when = new Date(j.start).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
+          await this._hass.callService("todo", "add_item", { item: name, description: `${when} · ${j.file || "senza file"} · start=${Math.round(j.start)}` }, { entity_id: list });
+        }
+        // aggiornamento subito, senza aspettare la sottoscrizione
+        const ns = (this._names || []).filter((n) => n !== item);
+        if (name && name !== auto) ns.push({ uid: item?.uid, start: j.start, name });
+        this._names = ns;
+      } catch (err) {
+        this._toast(`Nome non salvato: ${err?.message || err}`);
+      }
+      this._sig = "";
+      this._update();
+    }
+
+    _toast(message) { this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true })); }
+
     _history() {
       const days = Number(this._config.history_days) || 0;
       if (!days || !this._ids.status) return "";
@@ -947,7 +1063,7 @@
       const items = rows.slice(from, from + size).map(({ j, c }) => {
         const h = ((j.end ?? Date.now()) - j.start) / 3600e3;
         return `<div class="tile jrow">
-            <div class="jn" title="${esc(j.file)}">${esc(fileTitle(j.file) || "Senza nome")}</div>
+            <div class="jn" title="${esc(j.file)}">${this._nameHtml(j)}</div>
             <div class="jc">${money(c.tot, cur)}</div>
             <div class="jm">${fmt(j.start)} · ${dur(h)}${c.mat ? ` · ${esc(c.mat.toUpperCase())}` : ""} · <span class="out ${j.outcome}">${out[j.outcome]}</span></div>
             <div class="jd"><span><ha-icon icon="mdi:printer-3d-nozzle"></ha-icon>${j.grams === null ? "—" : `${Math.round(j.grams)} g`} · ${money(c.fil, cur)}</span>

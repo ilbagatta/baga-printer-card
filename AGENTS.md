@@ -32,6 +32,11 @@ LICENSE                GPL-3.0
   attributi `location`, `initial_weight`, `remaining_weight`, `filament_multi_color_hexes`). `_spoolman(n)` sceglie al
   disegno la bobina dello slot da `location` (finisce con `S<n>`/`slot <n>`, o `spoolman_location` con `{n}`), o da
   `entities.spoolman`. La stampante manda `remaining` = 100 fisso per le bobine senza `sku`: mostrato solo con `sku`.
+- Nomi delle stampe (0.5.0): lista Da fare `ids.names` (`names_list` o `todo.nomi_stampe`), letta con WS
+  `todo/item/subscribe` in `_names` ({uid, start, name}); voce = summary nome, description con `start=<ms>` (inizio della
+  stampa da `_fetchJobs`, tolleranza 90 s). Matita `data-ren`, modifica in `_edit`: mentre è aperta `_update` non ridisegna
+  il corpo. Scrittura con `todo.add_item` / `update_item` / `remove_item` (nome vuoto o uguale al file = rimuove).
+  `spoolman_url` (solo http/https): link «Spoolman» nell'intestazione delle bobine verso `<url>/spool`.
 - Comandi pausa/stop/presa: primo tocco arma (3 s, «Confermi?»), secondo esegue.
 - Versione in `VERSION` nel JS e in `CHANGELOG.md`.
 
@@ -56,3 +61,5 @@ HACS propone l'aggiornamento solo con una nuova release.
 - 0.2.0 (2026-12-19): costi e storico delle stampe, provata con jsdom sullo storico reale esportato (sola lettura), pubblicata con release v0.2.0 (commit e2d1c0d).
 - 0.3.0 (2026-12-19): card a due pagine (Stampa / Storico) con storico in sottopagine da 10, provata con jsdom, pubblicata con release v0.3.0.
 - 0.4.0 (2026-12-19): grammi rimanenti delle bobine da Spoolman, provata con jsdom sugli stati reali (sola lettura), pubblicata con release v0.4.0 (commit 0dd0a6b).
+- 0.5.0 (2026-12-19): nomi delle stampe in una lista Da fare condivisa, e link a Spoolman (`spoolman_url`), provata con
+  jsdom (lista simulata), pubblicata con release v0.5.0. Sull'HA di casa va creata la lista Local To-do «Nomi stampe».

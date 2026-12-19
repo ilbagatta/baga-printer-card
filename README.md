@@ -18,6 +18,7 @@ Card Lovelace per le stampanti 3D Anycubic (integrazione `anycubic`, per esempio
 - **Storico delle stampe** degli ultimi giorni (predefiniti 30): totali del periodo (stampe, filamento, energia, costo) e
   l'elenco con data, durata, materiale, esito e costo di filamento, energia e totale di ogni stampa, 10 alla volta:
   si scorre con le frecce ‹ › o con uno scorrimento laterale del dito sull'elenco.
+- **Nomi delle stampe**: matita accanto al nome per rinominare una stampa; il nome vale per tutti (vedi sotto).
 - I comandi chiedono conferma: primo tocco «Confermi?», secondo tocco entro 3 s.
 - Tocco su un valore → dettagli dell'entità.
 
@@ -57,6 +58,17 @@ history_days: 30
 history_max: 10
 ```
 
+## Nomi delle stampe
+
+Il nome di una stampa è quello del file (`obj1_PLA_0.2_1h.gcode` → *obj1*). Con la matita accanto al nome, nella stampa
+in corso o nello Storico, se ne scrive uno nuovo: Invio o ✓ salva, Esc o ✕ annulla, un nome vuoto torna a quello del file.
+
+I nomi si salvano in una **lista Da fare** di Home Assistant, così valgono per tutti gli utenti e i dispositivi:
+*Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Local To-do*, nome **Nomi stampe** (entità
+`todo.nomi_stampe`, usata da sola). Un'altra lista si indica con `names_list`. Ogni stampa rinominata è una voce della lista:
+titolo = nome, descrizione = data, file e `start=<ms>` (l'inizio della stampa, che la riconosce). Senza lista la matita
+non compare. Serve lo storico (`history_days` maggiore di 0).
+
 ## Bobine e Spoolman
 
 La stampante sa quanto filamento resta solo per le bobine che riconosce (`sku`); per le altre manda sempre 100%, e la card
@@ -73,6 +85,9 @@ spoolman_location: "Kobra X S{n}"
 entities:
   spoolman: [sensor.spoolman_spool_3, sensor.spoolman_spool_5, sensor.spoolman_spool_4, sensor.spoolman_spool_1]
 ```
+
+Con `spoolman_url: http://<host-di-spoolman>:7912` accanto al titolo *Unità multicolore* compare il link **Spoolman ↗**,
+che apre l'elenco delle bobine in una nuova scheda.
 
 Non serve l'opzione dell'integrazione che crea le aree dalle posizioni. `spoolman: false` torna ai dati della stampante.
 
@@ -105,7 +120,9 @@ energy_month: sensor.stampante_energia_mese
 | `filament_prices` | — | €/kg per materiale, es. `{ PLA: 18, PETG: 20 }` |
 | `history_days` | `30` | giorni dello storico delle stampe; `0` lo nasconde |
 | `history_max` | `10` | stampe per sottopagina dello storico (i totali contano tutto il periodo) |
+| `names_list` | `todo.nomi_stampe`, se esiste | lista Da fare dove si salvano i nomi dati alle stampe |
 | `spoolman` | `true` | grammi rimanenti delle bobine dall'integrazione Spoolman |
+| `spoolman_url` | — | indirizzo di Spoolman: link accanto alle bobine |
 | `spoolman_location` | posizione che finisce con `S<n>` | posizione Spoolman dello slot, con `{n}`, es. `Kobra X S{n}` |
 | `entities` | — | forza singole entità: `status`, `progress`, `layer`, `layers`, `remaining`, `elapsed`, `file`, `filament`, `nozzle`, `bed`, `nozzle_target`, `bed_target`, `fan`, `speed`, `paused`, `printing`, `pause_reason`, `firmware`, `thumbnail`, `camera`, `pause`, `resume`, `stop`, `loaded_slot`, `slots` (lista), `spoolman` (lista, una bobina per slot) |
 

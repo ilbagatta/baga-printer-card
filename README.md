@@ -14,8 +14,10 @@ Card Lovelace per le stampanti 3D Anycubic (integrazione `anycubic`, per esempio
   comandi camera, pausa/riprendi e stop (durante la stampa) o presa (a stampante ferma).
 - **Costi**: durante la stampa, costo finora di filamento, energia e totale; accanto all'energia di oggi, ieri e del mese
   il suo costo.
-- **Storico delle stampe** degli ultimi giorni (predefiniti 30): totali del periodo (stampe, filamento, energia, costo) e,
-  con un tocco, l'elenco con data, durata, materiale, esito e costo di filamento, energia e totale di ogni stampa.
+- **Due pagine** (schede in alto nella card aperta): *Stampa* con tutto quanto sopra e *Storico*.
+- **Storico delle stampe** degli ultimi giorni (predefiniti 30): totali del periodo (stampe, filamento, energia, costo) e
+  l'elenco con data, durata, materiale, esito e costo di filamento, energia e totale di ogni stampa, 10 alla volta:
+  si scorre con le frecce ‹ › o con uno scorrimento laterale del dito sull'elenco.
 - I comandi chiedono conferma: primo tocco «Confermi?», secondo tocco entro 3 s.
 - Tocco su un valore → dettagli dell'entità.
 
@@ -44,6 +46,9 @@ Copia `baga-printer-card.js` in `/config/www/` e aggiungi la risorsa `/local/bag
 - **Storico**: le stampe si ricostruiscono dal recorder di Home Assistant: una stampa va dalla prima fase attiva al ritorno
   della stampante su «idle». Restano visibili quanto lo storico del recorder (`purge_keep_days`). Esito: *Completata*
   (avanzamento al 100%), *Interrotta*, *In corso*. I costi usano i prezzi attuali.
+
+Il prezzo del filamento si imposta nell'editor visuale della card, sezione **Costi e storico** (*Prezzo filamento*, oppure
+*Prezzo per materiale*), o in YAML:
 
 ```yaml
 filament_price: 22
@@ -80,7 +85,7 @@ energy_month: sensor.stampante_energia_mese
 | `filament_price`, `filament_price_entity` | — | €/kg |
 | `filament_prices` | — | €/kg per materiale, es. `{ PLA: 18, PETG: 20 }` |
 | `history_days` | `30` | giorni dello storico delle stampe; `0` lo nasconde |
-| `history_max` | `10` | stampe elencate (i totali contano tutto il periodo) |
+| `history_max` | `10` | stampe per sottopagina dello storico (i totali contano tutto il periodo) |
 | `entities` | — | forza singole entità: `status`, `progress`, `layer`, `layers`, `remaining`, `elapsed`, `file`, `filament`, `nozzle`, `bed`, `nozzle_target`, `bed_target`, `fan`, `speed`, `paused`, `printing`, `pause_reason`, `firmware`, `thumbnail`, `camera`, `pause`, `resume`, `stop`, `loaded_slot`, `slots` (lista) |
 
 Le entità della stampante si trovano da sole nel registro (piattaforma `anycubic` e `translation_key`), comprese quelle

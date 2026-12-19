@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — 2026-12-19: card a due pagine
+- Card aperta divisa in due pagine con schede in alto: *Stampa* (stato, costi, temperature, bobine, consumo, comandi) e *Storico*.
+- Storico in sottopagine da `history_max` stampe (predefinito 10), con frecce ‹ ›, puntini e scorrimento laterale col dito.
+- Riaprendo la card si torna sulla pagina *Stampa*.
+
 ## 0.2.0 — 2026-12-19: costi e storico delle stampe
 - Costo della stampa in corso: filamento (grammi × €/kg), energia (kWh × €/kWh) e totale.
 - Costo accanto all'energia di oggi, ieri e del mese.

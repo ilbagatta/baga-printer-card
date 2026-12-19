@@ -26,14 +26,14 @@
  *   filament_price_entity: input_number.…   # facoltativo: prezzo da un'entità (€/kg)
  *   filament_prices: { PLA: 18, PETG: 20, TPU: 30 }   # facoltativo: €/kg per materiale (dal nome del file)
  *   history_days: 30               # storico delle stampe (0 = niente storico)
- *   history_max: 10                # stampe elencate
+ *   history_max: 10                # stampe per sottopagina nella pagina «Storico»
  *   entities:                      # facoltativo: forza singole entità (chiavi in KEYS) e le bobine
  *     status: sensor.…
  *     slots: [sensor.…_slot_1, …]
  */
 (() => {
   const TAG = "baga-printer-card";
-  const VERSION = "0.2.0";
+  const VERSION = "0.3.0";
   if (customElements.get(TAG)) return;
 
   const PLATFORM = "anycubic";
@@ -215,10 +215,26 @@
     .tile.tot { border-color: rgba(var(--c),.35); background-color: rgba(var(--c),.08); }
 
     /* storico delle stampe */
-    .hhead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
-    .hhead .sec { flex: 1; margin: 0; }
-    .hhead .chev { margin: 0 4px 0 0; }
-    .hhead[aria-expanded="true"] .chev { transform: rotate(45deg); opacity: 1; }
+    /* pagine: Stampa / Storico */
+    .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 3px; border-radius: 12px;
+            background: rgba(128,128,128,.10); }
+    .tab { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border-radius: 9px; cursor: pointer;
+           font-size: 12.5px; font-weight: 600; color: var(--secondary-text-color); user-select: none; -webkit-tap-highlight-color: transparent;
+           transition: background-color .2s ease, color .2s ease; }
+    .tab ha-icon { --mdc-icon-size: 16px; display: inline-flex; }
+    .tab:hover { color: var(--primary-text-color); }
+    .tab.on { background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color); box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+    .tab.on ha-icon { color: rgb(var(--c)); }
+    .tab:focus-visible, .pg:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+    .pager { display: flex; align-items: center; gap: 8px; }
+    .pg { width: 34px; height: 30px; flex: none; border-radius: 10px; display: grid; place-items: center; cursor: pointer;
+          background: rgba(128,128,128,.10); --mdc-icon-size: 20px; user-select: none; -webkit-tap-highlight-color: transparent; }
+    .pg:hover { background: rgba(128,128,128,.18); }
+    .pg.dis { opacity: .3; pointer-events: none; }
+    .pinfo { flex: 1; text-align: center; font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+    .dots { display: flex; justify-content: center; gap: 5px; margin-top: 4px; }
+    .dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(128,128,128,.35); }
+    .dots i.on { background: rgb(var(--c)); }
     .hsum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
     .jobs { display: flex; flex-direction: column; gap: 6px; }
     .jrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; }
@@ -269,7 +285,8 @@
       this._armed = null; // { key, timer }
       this._jobs = null; // { at, list, from }: stampe ricostruite dallo storico
       this._prefs = undefined; // preferenze del dashboard Energia (undefined = da leggere)
-      this._histOpen = false; // elenco dello storico aperto
+      this._tab = "main"; // pagina: main (stampa) o hist (storico)
+      this._hpage = 0; // sottopagina dello storico
     }
 
     static getStubConfig() { return {}; }
@@ -314,7 +331,7 @@
           power_max: "Scala potenza", chart_hours: "Ore del grafico",
           energy: "Energia totale (predefinita: dashboard Energia)", energy_price: "Prezzo energia (predefinito: dashboard Energia)",
           energy_price_entity: "Prezzo energia da entità", filament_price: "Prezzo filamento", filament_price_entity: "Prezzo filamento da entità",
-          filament_prices: "Prezzo per materiale (es. PLA: 18)", history_days: "Giorni di storico", history_max: "Stampe elencate",
+          filament_prices: "Prezzo per materiale (es. PLA: 18)", history_days: "Giorni di storico", history_max: "Stampe per sottopagina",
         }[s.name] || s.name),
       };
     }
@@ -426,8 +443,16 @@
       this._el.card.addEventListener("click", (e) => this._click(e));
       this._el.card.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
-        if (e.target.closest?.("[data-mi], [data-act], [data-hist], .chead")) { e.preventDefault(); this._click(e); }
+        if (e.target.closest?.("[data-mi], [data-act], [data-tab], [data-pg], .chead")) { e.preventDefault(); this._click(e); }
       });
+      // storico: scorrimento a destra/sinistra sull'elenco cambia sottopagina
+      this._el.body.addEventListener("touchstart", (e) => { this._sw = e.touches.length === 1 && e.target.closest?.(".jobs") ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+      this._el.body.addEventListener("touchend", (e) => {
+        if (!this._sw) return;
+        const t = e.changedTouches[0], dx = t.clientX - this._sw[0], dy = t.clientY - this._sw[1];
+        this._sw = null;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) this._goPage(dx < 0 ? 1 : -1);
+      }, { passive: true });
       this._applyOpen();
       if (this._hass) this._update();
     }
@@ -435,14 +460,31 @@
     _click(e) {
       const act = e.target.closest("[data-act]");
       if (act) return this._action(act.dataset.act, act);
-      if (e.target.closest("[data-hist]")) { this._histOpen = !this._histOpen; this._sig = ""; return this._update(); }
+      const tab = e.target.closest("[data-tab]");
+      if (tab) { if (this._tab !== tab.dataset.tab) { this._tab = tab.dataset.tab; this._hpage = 0; this._sig = ""; this._update(); } return; }
+      const pg = e.target.closest("[data-pg]");
+      if (pg) return this._goPage(Number(pg.dataset.pg));
       const mi = e.target.closest("[data-mi]");
       if (mi) { e.stopPropagation(); return this._moreInfo(mi.dataset.mi); }
       if (e.target.closest(".chead") && this._config.compact) this._toggle();
     }
 
+    _goPage(d) {
+      const n = this._pages();
+      const p = Math.min(Math.max(this._hpage + d, 0), n - 1);
+      if (p === this._hpage) return;
+      this._hpage = p;
+      this._sig = "";
+      this._update();
+    }
+
+    _pageSize() { return Math.max(1, Number(this._config.history_max) || 10); }
+    _pages() { return Math.max(1, Math.ceil((this._jobs?.list?.length || 0) / this._pageSize())); }
+    _hasHistory() { return !!(Number(this._config.history_days) && this._ids.status); }
+
     _toggle() {
       this._open = !this._open;
+      if (this._open) { this._tab = "main"; this._hpage = 0; } // si riapre sulla pagina della stampa
       this._applyOpen();
       this._sig = "";
       this._update();
@@ -508,7 +550,12 @@
     // ------------------------------------------------------------------ corpo
 
     _body(st) {
-      return [this._job(st), this._progress(st), this._cost(st), this._temps(), this._spools(st), this._energy(), this._actions(st), this._history()].filter(Boolean).join("");
+      if (!this._hasHistory()) this._tab = "main";
+      const tabs = this._hasHistory() ? `<div class="tabs" role="tablist">${[["main", "mdi:printer-3d", "Stampa"], ["hist", "mdi:history", "Storico"]]
+        .map(([k, i, n]) => `<div class="tab${this._tab === k ? " on" : ""}" data-tab="${k}" role="tab" tabindex="0" aria-selected="${this._tab === k}"><ha-icon icon="${i}"></ha-icon>${n}</div>`).join("")}</div>` : "";
+      const page = this._tab === "hist" ? [this._history()]
+        : [this._job(st), this._progress(st), this._cost(st), this._temps(), this._spools(st), this._energy(), this._actions(st)];
+      return [tabs, ...page].filter(Boolean).join("");
     }
 
     _job(st) {
@@ -808,8 +855,7 @@
     _history() {
       const days = Number(this._config.history_days) || 0;
       if (!days || !this._ids.status) return "";
-      const head = (extra) => `<div class="hhead" data-hist role="button" tabindex="0" aria-expanded="${this._histOpen}">
-          <div class="sec">Storico stampe · ${days} giorni</div>${extra || ""}<div class="chev"></div></div>`;
+      const head = () => `<div class="sec">Ultimi ${days} giorni</div>`;
       if (!this._jobs) return `${head()}<div class="empty">Caricamento…</div>`;
       const list = this._jobs.list, cur = this._cur();
       if (!list.length) return `${head()}<div class="empty">${this._jobs.err ? "Storico non disponibile." : "Nessuna stampa nel periodo."}</div>`;
@@ -830,10 +876,11 @@
           ${this._stat("mdi:printer-3d-nozzle", "Filamento", sum.hasG ? `${Math.round(sum.g)} g` : "—", null, sum.hasF ? money(sum.fil, cur) : "—")}
           ${this._stat("mdi:lightning-bolt", "Energia", sum.hasWh ? kwh(sum.wh) : "—", null, sum.hasE ? money(sum.en, cur) : "—")}
           ${this._stat("mdi:cash", "Totale", sum.hasF || sum.hasE ? money(sum.tot, cur) : "—", null, `${days} giorni`, " tot")}</div>`;
-      if (!this._histOpen) return `${head()}${tiles}`;
-      const max = Math.max(1, Number(this._config.history_max) || 10);
+      const size = this._pageSize(), pages = this._pages();
+      this._hpage = Math.min(this._hpage, pages - 1);
+      const from = this._hpage * size;
       const fmt = (t) => new Date(t).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-      const items = rows.slice(0, max).map(({ j, c }) => {
+      const items = rows.slice(from, from + size).map(({ j, c }) => {
         const h = ((j.end ?? Date.now()) - j.start) / 3600e3;
         return `<div class="tile jrow">
             <div class="jn" title="${esc(j.file)}">${esc(fileTitle(j.file) || "Senza nome")}</div>
@@ -843,8 +890,13 @@
               <span><ha-icon icon="mdi:lightning-bolt"></ha-icon>${kwh(j.wh)} · ${money(c.en, cur)}</span></div></div>`;
       }).join("");
       const ep = this._energyPrice(), fp = this._filPrice(null);
-      const note = `Prezzi attuali: ${ep === null ? "energia non impostata" : `${String(ep).replace(".", ",")} €/kWh`} · ${fp === null && !this._config.filament_prices ? "filamento non impostato" : fp === null ? "filamento per materiale" : `${String(fp).replace(".", ",")} €/kg`}${list.length > max ? ` · ultime ${max} di ${list.length}` : ""}`;
-      return `${head()}${tiles}<div class="jobs">${items}</div><div class="hnote">${note}</div>`;
+      const note = `Prezzi attuali: ${ep === null ? "energia non impostata" : `${String(ep).replace(".", ",")} €/kWh`} · ${fp === null && !this._config.filament_prices ? "filamento non impostato" : fp === null ? "filamento per materiale" : `${String(fp).replace(".", ",")} €/kg`}`;
+      const pager = pages > 1 ? `<div><div class="pager">
+          <div class="pg${this._hpage ? "" : " dis"}" data-pg="-1" role="button" tabindex="0" aria-label="Più recenti"><ha-icon icon="mdi:chevron-left"></ha-icon></div>
+          <div class="pinfo">Stampe ${from + 1}–${Math.min(from + size, list.length)} di ${list.length}</div>
+          <div class="pg${this._hpage < pages - 1 ? "" : " dis"}" data-pg="1" role="button" tabindex="0" aria-label="Più vecchie"><ha-icon icon="mdi:chevron-right"></ha-icon></div></div>
+          ${pages <= 12 ? `<div class="dots">${Array.from({ length: pages }, (_, i) => `<i class="${i === this._hpage ? "on" : ""}"></i>`).join("")}</div>` : ""}</div>` : "";
+      return `${head()}${tiles}<div class="sec">Stampe</div><div class="jobs">${items}</div>${pager}<div class="hnote">${note}</div>`;
     }
 
     // ------------------------------------------------------------------ grafico della potenza (storico di HA, senza librerie)

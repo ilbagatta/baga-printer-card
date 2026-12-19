@@ -26,6 +26,8 @@ LICENSE                GPL-3.0
   salvo > 30 min), nome da `file`, esito da `progress`/`stopping`. Grammi = massimo di `filament_used` vicino alla fine
   (finestra da max(inizio, fine−20 min); scartati i picchi di pochi secondi da centinaia di grammi che la Kobra X manda),
   in cache in `localStorage`. Energia = somma delle `change` delle statistiche a 5 min. Ricalcolo ogni 10 min e a fine stampa.
+- Pagine (0.3.0): `_tab` = `main` | `hist` (schede `.tabs`, `data-tab`), storico in sottopagine `_hpage` da `history_max`
+  (`data-pg`, swipe con touchstart/touchend su `.jobs`). Senza storico (`history_days: 0`) niente schede.
 - Comandi pausa/stop/presa: primo tocco arma (3 s, «Confermi?»), secondo esegue.
 - Versione in `VERSION` nel JS e in `CHANGELOG.md`.
 
@@ -48,3 +50,4 @@ HACS propone l'aggiornamento solo con una nuova release.
 - 0.1.0 scritta e provata con jsdom (2026-12-13), pubblicata su GitHub `ilbagatta/baga-printer-card` con release v0.1.0. Da fare: installazione da HACS
   sull'HA di casa, sostituzione della card in dashboard.
 - 0.2.0 (2026-12-19): costi e storico delle stampe, provata con jsdom sullo storico reale esportato (sola lettura), pubblicata con release v0.2.0 (commit e2d1c0d).
+- 0.3.0 (2026-12-19): card a due pagine (Stampa / Storico) con storico in sottopagine da 10, provata con jsdom, pubblicata con release v0.3.0.
